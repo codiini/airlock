@@ -1,4 +1,4 @@
-# EML Viewer — local & private
+# Airlock
 
 A privacy-first `.eml` viewer that runs entirely in your browser. Emails are
 parsed by a **Rust engine compiled to WebAssembly**, rendered through a

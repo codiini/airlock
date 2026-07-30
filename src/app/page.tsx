@@ -23,7 +23,7 @@ export default function Home() {
         <div className="container flex h-14 items-center justify-between">
           <div className="flex items-center gap-2">
             <Mail className="h-5 w-5" />
-            <span className="font-semibold tracking-tight">EML Viewer</span>
+            <span className="font-semibold tracking-tight">Airlock</span>
             <span className="ml-1 rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
               local · private
             </span>
@@ -70,7 +70,7 @@ export default function Home() {
           <span>Runs offline. Your emails never leave this device.</span>
           <a
             className="flex items-center gap-1.5 hover:text-foreground"
-            href="https://github.com"
+            href="https://github.com/codiini"
             target="_blank"
             rel="noreferrer"
           >

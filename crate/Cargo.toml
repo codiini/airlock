@@ -2,7 +2,7 @@
 name = "eml-parser"
 version = "0.1.0"
 edition = "2021"
-description = "Rust -> WASM MIME/EML parser core for the local EML viewer"
+description = "Rust -> WASM MIME/EML parser core for Airlock"
 license = "MIT"
 
 [lib]

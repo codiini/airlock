@@ -5,7 +5,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "EML Viewer — local & private",
+  title: "Airlock",
   description:
     "A privacy-first .eml viewer. Emails are parsed locally in your browser with a Rust/WASM engine — nothing is ever uploaded.",
 };
