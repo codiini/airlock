@@ -1,0 +1,24 @@
+# dependencies
+/node_modules
+
+# next.js
+/.next/
+/out/
+next-env.d.ts
+
+# production
+/build
+
+# rust / wasm
+/crate/target
+
+# generated wasm output (run `npm run build:wasm` to regenerate)
+/public/wasm/*
+!/public/wasm/.gitkeep
+
+# misc
+.DS_Store
+*.pem
+.env*
+!.env.example
+/coverage
