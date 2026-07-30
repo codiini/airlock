@@ -1,0 +1,28 @@
+From: Newsletter <hello@example-marketing.com>
+To: You <you@example.com>
+Subject: Your weekly digest (with trackers to block)
+Message-ID: <digest-2026-07-20@example-marketing.com>
+Date: Mon, 20 Jul 2026 09:00:00 +0000
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+<html>
+  <body style="font-family: sans-serif;">
+    <h2>This week in privacy</h2>
+    <p>Hi there — thanks for reading. The image below is a
+    <strong>1x1 tracking pixel</strong>; a good viewer should never load it.</p>
+
+    <!-- Tracking pixel: should be blocked -->
+    <img src="https://tracker.example-marketing.com/open?uid=abc123" width="1" height="1" alt="">
+
+    <!-- Remote hero image: should be blocked until user opts in -->
+    <img src="https://cdn.example-marketing.com/hero.png" width="480" alt="Hero">
+
+    <p style="background-image: url('https://tracker.example-marketing.com/bg.png')">
+      This paragraph has a remote background image (also a tracker).
+    </p>
+
+    <p>Read more on our <a href="https://example-marketing.com/blog">blog</a>.</p>
+  </body>
+</html>
