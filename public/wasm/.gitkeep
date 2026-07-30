@@ -1,0 +1,2 @@
+Placeholder. `npm run build:wasm` compiles the Rust crate into this folder
+(eml_parser.js + eml_parser_bg.wasm), which the parser Web Worker loads at runtime.

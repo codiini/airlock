@@ -1,0 +1,32 @@
+[package]
+name = "eml-parser"
+version = "0.1.0"
+edition = "2021"
+description = "Rust -> WASM MIME/EML parser core for the local EML viewer"
+license = "MIT"
+
+[lib]
+# cdylib is required to produce a .wasm artifact via wasm-pack.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Best-in-class, real-world-tolerant MIME parser (Stalwart Labs).
+mail-parser = "0.11"
+wasm-bindgen = "0.2"
+# Serialize the parsed struct straight to a JS object (no manual glue).
+serde = { version = "1", features = ["derive"] }
+serde-wasm-bindgen = "0.6"
+# Base64 for handing attachment bytes to JS as needed.
+base64 = "0.22"
+
+# Small panic hook so Rust panics show up as readable console errors in the browser.
+console_error_panic_hook = { version = "0.1", optional = true }
+
+[features]
+default = ["console_error_panic_hook"]
+
+[profile.release]
+# Optimize the wasm for size — matters for cold-start in a "just open it" tool.
+opt-level = "z"
+lto = true
+codegen-units = 1
