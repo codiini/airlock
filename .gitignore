@@ -12,9 +12,14 @@ next-env.d.ts
 # rust / wasm
 /crate/target
 
-# generated wasm output (run `npm run build:wasm` to regenerate)
+# generated wasm output (run `npm run build:wasm` to regenerate).
+# The compiled artifacts ARE committed so deployments (Vercel, etc.) serve them
+# without needing the Rust toolchain in CI. Rebuild + recommit when the Rust
+# in crate/ changes.
 /public/wasm/*
 !/public/wasm/.gitkeep
+!/public/wasm/eml_parser.js
+!/public/wasm/eml_parser_bg.wasm
 
 # misc
 .DS_Store
