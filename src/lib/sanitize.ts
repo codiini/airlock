@@ -1,61 +1,89 @@
 import DOMPurify from "dompurify";
+import { hostOf } from "@/lib/trackers";
+import type { RawBlocked, ResourceSource } from "@/lib/types";
 
 /**
  * Email HTML is hostile by default: scripts, tracking pixels, remote CSS.
  * We defend in three layers — this is layer one (content sanitization).
  * Layers two and three are the sandboxed iframe and the page CSP.
  *
- * Beyond stripping remote resource references so opening an email never
- * "phones home", we KEEP `<style>` blocks (for rendering fidelity) but run
- * their CSS through `sanitizeCss` — removing `@import` and neutralizing remote
- * `url(...)`. The caller can opt back in to remote content via `allowRemote`.
+ * Blocking is decided per resource:
+ *   1. `forceAllowUrls` — always keep (user clicked "load anyway").
+ *   2. `blockUrls` — always block, even if the host/allowRemote would allow it
+ *      (this is how "load a sender's images but keep blocking its trackers"
+ *      works — the tracker URLs go here).
+ *   3. otherwise: allowed if allowRemote, or the host is in `allowedHosts`.
+ *
+ * Every stripped remote reference is recorded in `blocked` so the tracker
+ * exposé can report exactly what was stopped.
  */
 
 const REMOTE_URL = /^(https?:)?\/\//i;
 
-// Attributes that can trigger a network fetch when rendered.
-const REMOTE_ATTRS = ["src", "srcset", "background", "poster"];
+const REMOTE_ATTRS: { attr: string; source: ResourceSource }[] = [
+  { attr: "src", source: "src" },
+  { attr: "srcset", source: "srcset" },
+  { attr: "background", source: "background" },
+  { attr: "poster", source: "poster" },
+];
+
+interface BlockCtx {
+  allowRemote: boolean;
+  allowedHosts: Set<string>;
+  blockUrls: Set<string>;
+  forceAllowUrls: Set<string>;
+}
+
+export interface SanitizeOptions {
+  allowRemote?: boolean;
+  /** Hosts the user chose to load (lowercased, no leading www). */
+  allowedHosts?: Set<string>;
+  /** URLs to keep blocked regardless of host/allowRemote (e.g. trackers). */
+  blockUrls?: Set<string>;
+  /** URLs to always allow, overriding `blockUrls` (per-resource override). */
+  forceAllowUrls?: Set<string>;
+}
 
 export interface SanitizeResult {
   html: string;
-  /** How many remote resources we neutralized (drives the "N trackers blocked" UI). */
   blockedRemoteCount: number;
+  blocked: RawBlocked[];
 }
 
-/**
- * Sanitize a block of CSS text (from a `<style>` element or a `style=""`
- * attribute). Returns cleaned CSS plus a count of remote resources removed.
- *
- * - `@import` is always removed (it fetches a remote stylesheet).
- * - `expression(...)` (legacy IE script-in-CSS) is always removed.
- * - Remote `url(...)` is replaced with `none` unless `allowRemote` is set.
- *   `data:` URLs are always kept (inline, no network); `cid:` is dropped
- *   (won't resolve inside CSS).
- */
-export function sanitizeCss(
-  css: string,
-  allowRemote: boolean
-): { css: string; blocked: number } {
-  let blocked = 0;
+function decideBlocked(url: string, ctx: BlockCtx): boolean {
+  if (!REMOTE_URL.test(url.trim())) return false; // not remote
+  if (ctx.forceAllowUrls.has(url)) return false; // explicit keep
+  if (ctx.blockUrls.has(url)) return true; // always-block (tracker)
+  if (ctx.allowRemote) return false;
+  return !ctx.allowedHosts.has(hostOf(url));
+}
 
-  // Remove @import rules entirely — remote stylesheet fetch vector.
-  css = css.replace(/@import\b[^;]*;?/gi, () => {
-    blocked++;
-    return "";
+function firstSrcsetUrl(srcset: string): string {
+  return srcset.split(",")[0]?.trim().split(/\s+/)[0] ?? srcset;
+}
+
+export function sanitizeCss(css: string, ctx: BlockCtx): { css: string; blocked: RawBlocked[] } {
+  const blocked: RawBlocked[] = [];
+
+  css = css.replace(/@import\b[^;]*;?/gi, (m) => {
+    const urlMatch = m.match(/url\(\s*['"]?([^'")]+)/i) ?? m.match(/@import\s+['"]([^'"]+)/i);
+    const url = urlMatch?.[1] ?? "";
+    if (url && decideBlocked(url, ctx)) blocked.push({ url, source: "import" });
+    return ""; // remote stylesheets can never be loaded here regardless
   });
 
-  // Remove legacy CSS expression() (script execution in old IE).
   css = css.replace(/expression\s*\([^)]*\)/gi, "");
 
-  // Neutralize remote url(...) references.
   css = css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (whole, _q, url) => {
     const u = String(url).trim();
-    if (/^data:/i.test(u)) return whole; // inline, safe
-    if (/^cid:/i.test(u)) return "none"; // won't resolve in CSS
+    if (/^data:/i.test(u)) return whole;
+    if (/^cid:/i.test(u)) return "none";
     if (REMOTE_URL.test(u)) {
-      if (allowRemote) return whole;
-      blocked++;
-      return "none";
+      if (decideBlocked(u, ctx)) {
+        blocked.push({ url: u, source: "style" });
+        return "none";
+      }
+      return whole;
     }
     return whole;
   });
@@ -65,64 +93,69 @@ export function sanitizeCss(
 
 export function sanitizeEmailHtml(
   rawHtml: string,
-  opts: { allowRemote?: boolean } = {}
+  opts: SanitizeOptions = {}
 ): SanitizeResult {
-  const { allowRemote = false } = opts;
-  let blockedRemoteCount = 0;
+  const ctx: BlockCtx = {
+    allowRemote: opts.allowRemote ?? false,
+    allowedHosts: opts.allowedHosts ?? new Set<string>(),
+    blockUrls: opts.blockUrls ?? new Set<string>(),
+    forceAllowUrls: opts.forceAllowUrls ?? new Set<string>(),
+  };
+  const blocked: RawBlocked[] = [];
 
-  // Client-only: the default DOMPurify instance is already bound to `window`.
   const purifier = DOMPurify;
 
   const hook = (node: Element) => {
-    // Remote resource attributes (img src, srcset, background, poster).
-    if (!allowRemote) {
-      for (const attr of REMOTE_ATTRS) {
-        const val = node.getAttribute?.(attr);
-        if (val && REMOTE_URL.test(val.trim())) {
-          node.removeAttribute(attr);
-          node.setAttribute("data-blocked-remote", "true");
-          blockedRemoteCount++;
-        }
+    const styleAttr = node.getAttribute?.("style") ?? "";
+    const hidden =
+      /display\s*:\s*none|visibility\s*:\s*hidden/i.test(styleAttr) ||
+      /(?:^|;)\s*(?:width|height)\s*:\s*[01]px/i.test(styleAttr);
+
+    for (const { attr, source } of REMOTE_ATTRS) {
+      const val = node.getAttribute?.(attr);
+      if (!val) continue;
+      const probe = attr === "srcset" ? firstSrcsetUrl(val) : val;
+      if (decideBlocked(probe, ctx)) {
+        node.removeAttribute(attr);
+        node.setAttribute("data-blocked-remote", "true");
+        blocked.push({
+          url: probe,
+          source,
+          width: node.getAttribute?.("width"),
+          height: node.getAttribute?.("height"),
+          hidden,
+        });
       }
     }
 
-    // Inline style="" — run through the shared CSS sanitizer.
-    const style = node.getAttribute?.("style");
-    if (style && (/url\(/i.test(style) || /@import/i.test(style))) {
-      const { css, blocked } = sanitizeCss(style, allowRemote);
-      node.setAttribute("style", css);
-      blockedRemoteCount += blocked;
+    if (styleAttr && (/url\(/i.test(styleAttr) || /@import/i.test(styleAttr))) {
+      const res = sanitizeCss(styleAttr, ctx);
+      node.setAttribute("style", res.css);
+      blocked.push(...res.blocked);
     }
   };
 
   purifier.addHook("afterSanitizeAttributes", hook);
 
   const clean = purifier.sanitize(rawHtml, {
-    // NOTE: `style` is intentionally NOT forbidden — we keep embedded CSS for
-    // fidelity and sanitize its contents below. `link` stays forbidden because
-    // a remote stylesheet can't be sanitized without fetching it.
     FORBID_TAGS: ["script", "iframe", "object", "embed", "form", "link", "meta", "base"],
     FORBID_ATTR: ["onerror", "onload", "onclick", "onmouseover", "ping", "formaction"],
     ADD_ATTR: ["target"],
-    // Keep <style> blocks that appear at the top of the fragment. Without this,
-    // DOMPurify drops a leading <style> as an mXSS precaution; scripts are still
-    // removed via FORBID_TAGS regardless.
     FORCE_BODY: true,
     WHOLE_DOCUMENT: false,
     RETURN_TRUSTED_TYPE: false,
   });
 
-  purifier.removeHook("afterSanitizeAttributes");
-
-  // Sanitize the CSS inside any surviving <style> blocks.
   const html = String(clean).replace(
     /(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi,
     (_m, open: string, cssBody: string, close: string) => {
-      const { css, blocked } = sanitizeCss(cssBody, allowRemote);
-      blockedRemoteCount += blocked;
-      return `${open}${css}${close}`;
+      const res = sanitizeCss(cssBody, ctx);
+      blocked.push(...res.blocked);
+      return `${open}${res.css}${close}`;
     }
   );
 
-  return { html, blockedRemoteCount };
+  purifier.removeHook("afterSanitizeAttributes");
+
+  return { html, blockedRemoteCount: blocked.length, blocked };
 }
