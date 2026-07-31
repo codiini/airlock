@@ -1,14 +1,26 @@
 "use client";
 
 import * as React from "react";
-import { Paperclip, Code2, Eye, ImageOff, Image as ImageIcon } from "lucide-react";
+import {
+  Paperclip,
+  Code2,
+  Eye,
+  AlignLeft,
+  ChevronDown,
+  FileDown,
+  ShieldCheck,
+  ShieldAlert,
+  ShieldX,
+} from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { sanitizeEmailHtml } from "@/lib/sanitize";
+import { buildPrivacyReport } from "@/lib/trackers";
+import { exportEmailPdf } from "@/lib/exportPdf";
 import { cn, formatBytes } from "@/lib/utils";
 import type { EmailAddress, ParsedEmail } from "@/lib/types";
 import { RawSourceView } from "@/components/RawSourceView";
+import { PrivacyReport } from "@/components/PrivacyReport";
 
 function fmtAddr(a: EmailAddress): string {
   if (a.name && a.address) return `${a.name} <${a.address}>`;
@@ -20,7 +32,7 @@ function AddressRow({ label, list }: { label: string; list: EmailAddress[] }) {
   return (
     <div className="flex gap-2 text-sm">
       <span className="w-12 shrink-0 text-muted-foreground">{label}</span>
-      <span className="text-foreground">{list.map(fmtAddr).join(", ")}</span>
+      <span className="min-w-0 break-all text-foreground">{list.map(fmtAddr).join(", ")}</span>
     </div>
   );
 }
@@ -51,9 +63,20 @@ export function EmailReader({
   fileName: string;
 }) {
   const [allowRemote, setAllowRemote] = React.useState(false);
-  const [showSource, setShowSource] = React.useState(false);
+  const [allowedHosts, setAllowedHosts] = React.useState<Set<string>>(() => new Set());
+  const [view, setView] = React.useState<"rendered" | "text" | "source">("rendered");
+  const [showReport, setShowReport] = React.useState(false);
 
-  const { srcDoc, blockedRemoteCount } = React.useMemo(() => {
+  // Reset load choices and view when a different email is opened.
+  React.useEffect(() => {
+    setAllowRemote(false);
+    setAllowedHosts(new Set());
+    setShowReport(false);
+    setView("rendered");
+  }, [email]);
+
+  // The email body as HTML, with inline (cid:) images resolved.
+  const baseHtml = React.useMemo(() => {
     const base =
       email.html_body ??
       `<pre style="white-space:pre-wrap;font-family:inherit;margin:0">${
@@ -62,23 +85,47 @@ export function EmailReader({
           .replace(/</g, "&lt;")
           .replace(/>/g, "&gt;")
       }</pre>`;
+    return resolveInlineImages(base, email);
+  }, [email]);
 
-    const withInline = resolveInlineImages(base, email);
-    const { html, blockedRemoteCount } = sanitizeEmailHtml(withInline, { allowRemote });
+  // Stable full scan (everything blocked) → the privacy report. Independent of
+  // the user's load choices, so the report always reflects the real email.
+  const report = React.useMemo(() => {
+    const { blocked } = sanitizeEmailHtml(baseHtml, { allowRemote: false });
+    const addr = email.from[0]?.address ?? "";
+    const at = addr.lastIndexOf("@");
+    const senderDomain = at >= 0 ? addr.slice(at + 1) : undefined;
+    return buildPrivacyReport(blocked, { senderDomain });
+  }, [baseHtml, email]);
 
-    // Defense in depth: an explicit per-frame CSP. When remote content is NOT
-    // allowed, `img-src` excludes `https:`, so even if a remote URL slipped past
-    // the sanitizer it still can't load. When the user opts in, we widen it to
-    // `https:` so images (and CSS background images) render. Scripts can never
-    // run regardless — the iframe's `sandbox=""` already forbids them.
-    const imgRule = allowRemote
-      ? "img-src 'self' data: blob: https:"
-      : "img-src 'self' data: blob:";
+  // Every classified tracker stays blocked on render unless force-allowed.
+  const trackerUrls = React.useMemo(
+    () => new Set(report.resources.filter((r) => r.isTracker).map((r) => r.url)),
+    [report]
+  );
+
+  // Render pass — loads content the user allowed, but keeps trackers blocked.
+  // Returns both the sandboxed srcDoc (for the iframe) and the raw sanitized
+  // body (reused for the PDF export).
+  const rendered = React.useMemo(() => {
+    const { html } = sanitizeEmailHtml(baseHtml, {
+      allowRemote,
+      allowedHosts,
+      blockUrls: trackerUrls,
+    });
+
+    // Per-frame CSP (defense in depth). img-src is widened to exactly what the
+    // user allowed: everything (https:) or only the opted-in content hosts.
+    const imgHosts = allowRemote
+      ? ["https:"]
+      : Array.from(allowedHosts).map((h) => `https://${h}`);
+    const imgRule = `img-src 'self' data: blob:${
+      imgHosts.length ? " " + imgHosts.join(" ") : ""
+    }`;
     const frameCsp = `<meta http-equiv="Content-Security-Policy" content="${imgRule}">`;
 
-    // The iframe is sandboxed (no scripts, no same-origin) — layer two of the
-    // defense. Styling here only affects the isolated document.
-    const doc = `<!doctype html><html><head><meta charset="utf-8">
+    // The iframe is sandboxed (no scripts, no same-origin) — layer two.
+    const srcDoc = `<!doctype html><html><head><meta charset="utf-8">
 ${frameCsp}
 <base target="_blank">
 <style>
@@ -89,15 +136,35 @@ ${frameCsp}
   [data-blocked-remote] { outline:1px dashed #ccc; min-width:24px; min-height:24px; display:inline-block; }
 </style></head><body>${html}</body></html>`;
 
-    return { srcDoc: doc, blockedRemoteCount };
-  }, [email, allowRemote]);
+    return { srcDoc, bodyHtml: html };
+  }, [baseHtml, allowRemote, allowedHosts, trackerUrls]);
+
+  const loadCompany = (hosts: string[]) =>
+    setAllowedHosts((prev) => new Set([...prev, ...hosts]));
+  const loadAll = () => setAllowRemote(true);
+  const blockAll = () => {
+    setAllowRemote(false);
+    setAllowedHosts(new Set());
+  };
+  const handleExportPdf = () => exportEmailPdf(email, rendered.bodyHtml);
+
+  const sev = report.severity;
+  const BadgeIcon = sev === "clean" ? ShieldCheck : sev === "some" ? ShieldAlert : ShieldX;
+  const badgeTone =
+    sev === "clean" ? "text-success" : sev === "some" ? "text-amber-500" : "text-destructive";
+  const badgeLabel =
+    report.trackerCount > 0
+      ? `${report.trackerCount} tracker${report.trackerCount === 1 ? "" : "s"} blocked`
+      : report.blockedCount > 0
+        ? `${report.blockedCount} remote blocked`
+        : "No trackers";
 
   return (
     <div className="mx-auto w-full max-w-3xl animate-fade-in space-y-4">
       <Card>
         <CardContent className="space-y-3 p-6">
           <div className="flex items-start justify-between gap-4">
-            <h1 className="text-lg font-semibold leading-snug">
+            <h1 className="min-w-0 break-words text-lg font-semibold leading-snug">
               {email.subject || "(no subject)"}
             </h1>
             <span className="shrink-0 whitespace-nowrap font-mono text-xs text-muted-foreground">
@@ -122,43 +189,93 @@ ${frameCsp}
 
       {/* Privacy / controls bar */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          {blockedRemoteCount > 0 && !allowRemote ? (
-            <Badge variant="secondary" className="gap-1.5">
-              <ImageOff className="h-3.5 w-3.5" />
-              {blockedRemoteCount} remote {blockedRemoteCount === 1 ? "resource" : "resources"} blocked
-            </Badge>
-          ) : allowRemote ? (
-            <Badge variant="outline" className="gap-1.5">
-              <ImageIcon className="h-3.5 w-3.5" />
-              Remote content loaded
-            </Badge>
-          ) : (
-            <Badge variant="success" className="gap-1.5">No trackers found</Badge>
+        <button
+          type="button"
+          onClick={() => setShowReport((v) => !v)}
+          aria-expanded={showReport}
+          className={cn(
+            "inline-flex items-center gap-2 rounded-full border border-border py-1.5 pl-3 pr-2.5 text-sm font-medium transition-colors hover:bg-accent",
+            badgeTone
           )}
-        </div>
+        >
+          <BadgeIcon className="h-4 w-4 shrink-0" />
+          <span className="leading-none text-foreground">{badgeLabel}</span>
+          <span className="h-3.5 w-px bg-border" aria-hidden="true" />
+          <span className="inline-flex items-center gap-0.5 text-xs font-normal leading-none text-muted-foreground">
+            {showReport ? "Hide" : "Details"}
+            <ChevronDown
+              className={cn("h-3.5 w-3.5 transition-transform", showReport && "rotate-180")}
+            />
+          </span>
+        </button>
         <div className="flex items-center gap-2">
-          {blockedRemoteCount > 0 && (
-            <Button variant="outline" size="sm" onClick={() => setAllowRemote((v) => !v)}>
-              {allowRemote ? "Block remote content" : "Load remote content"}
-            </Button>
-          )}
-          <Button variant="outline" size="sm" onClick={() => setShowSource((v) => !v)}>
-            {showSource ? <Eye /> : <Code2 />}
-            {showSource ? "Rendered" : "Source"}
+          <Button variant="outline" size="sm" onClick={handleExportPdf}>
+            <FileDown />
+            PDF
           </Button>
+          <div className="inline-flex items-center rounded-md border border-border p-0.5">
+          {(
+            [
+              ["rendered", "Rendered", Eye],
+              ["text", "Text", AlignLeft],
+              ["source", "Source", Code2],
+            ] as const
+          ).map(([key, label, Icon]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setView(key)}
+              aria-pressed={view === key}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors",
+                view === key
+                  ? "bg-secondary text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {label}
+            </button>
+          ))}
+          </div>
         </div>
       </div>
 
+      {showReport && (
+        <PrivacyReport
+          report={report}
+          allowRemote={allowRemote}
+          allowedHosts={allowedHosts}
+          onLoadCompany={loadCompany}
+          onLoadAll={loadAll}
+          onBlockAll={blockAll}
+        />
+      )}
+
       {/* Body */}
-      {showSource ? (
+      {view === "source" ? (
         <RawSourceView rawText={rawText} email={email} />
+      ) : view === "text" ? (
+        <Card>
+          <CardContent className="p-0">
+            {email.text_body ? (
+              // React escapes text content, so the plain-text part renders inertly.
+              <pre className="scrollbar-thin max-h-[65vh] overflow-auto whitespace-pre-wrap px-5 py-4 font-mono text-[13px] leading-relaxed text-foreground">
+                {email.text_body}
+              </pre>
+            ) : (
+              <div className="px-6 py-16 text-center text-sm text-muted-foreground">
+                This email has no plain-text version — only an HTML body was included.
+              </div>
+            )}
+          </CardContent>
+        </Card>
       ) : (
         <Card className="overflow-hidden">
           <iframe
             title="Email body"
             sandbox=""
-            srcDoc={srcDoc}
+            srcDoc={rendered.srcDoc}
             className="h-[65vh] w-full border-0 bg-white"
           />
         </Card>
