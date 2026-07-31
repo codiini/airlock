@@ -48,3 +48,83 @@ export type WorkerRequest = {
 export type WorkerResponse =
   | { id: number; ok: true; email: ParsedEmail }
   | { id: number; ok: false; error: string };
+
+// --- Tracker exposé / privacy report ---
+
+/** Where a blocked resource was referenced from. */
+export type ResourceSource =
+  | "src"
+  | "srcset"
+  | "background"
+  | "poster"
+  | "style"
+  | "import";
+
+/** What kind of remote resource it is (drives the icon/label + tracker weight). */
+export type TrackerType =
+  | "pixel"
+  | "image"
+  | "background"
+  | "font"
+  | "stylesheet"
+  | "other";
+
+export type TrackerCategory =
+  | "Email marketing"
+  | "Analytics"
+  | "Advertising"
+  | "Social"
+  | "CDN"
+  | "Unknown";
+
+/** A raw blocked reference straight from the sanitizer (pre-classification). */
+export interface RawBlocked {
+  url: string;
+  source: ResourceSource;
+  /** width/height attributes if from an <img>, for 1x1 pixel detection. */
+  width?: string | null;
+  height?: string | null;
+  /** True if the element is hidden or sized to ~0 via inline style (pixel tell). */
+  hidden?: boolean;
+}
+
+/** A classified blocked resource. */
+export interface BlockedResource {
+  url: string;
+  host: string;
+  type: TrackerType;
+  company: string;
+  category: TrackerCategory;
+  known: boolean;
+  isTracker: boolean;
+  /** 0–100 tracker-likelihood score from the scoring model. */
+  score: number;
+  /** True if the resource's domain matches the sender's (first-party). */
+  firstParty: boolean;
+}
+
+/** Blocked resources grouped by the company/service behind them. */
+export interface CompanyGroup {
+  company: string;
+  category: TrackerCategory;
+  known: boolean;
+  hasPixel: boolean;
+  hasTracker: boolean;
+  hosts: string[];
+  resources: BlockedResource[];
+}
+
+export type Severity = "clean" | "some" | "aggressive";
+
+export interface PrivacyReportData {
+  resources: BlockedResource[];
+  groups: CompanyGroup[];
+  /** Total remote resources blocked (trackers + benign remote images). */
+  blockedCount: number;
+  /** Subset considered actual trackers. */
+  trackerCount: number;
+  /** Distinct companies behind the trackers. */
+  companyCount: number;
+  pixelCount: number;
+  severity: Severity;
+}
