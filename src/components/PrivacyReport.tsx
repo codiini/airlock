@@ -79,7 +79,7 @@ function Tile({ n, label }: { n: number; label: string }) {
 
 function LeakList() {
   const items: [React.ElementType, string][] = [
-    [Eye, "Whether & when you opened it"],
+    [Eye, "If & when you opened it"],
     [Clock, "How often you re-opened it"],
     [MapPin, "Your IP → rough location"],
     [Monitor, "Your device & email app"],
@@ -91,8 +91,8 @@ function LeakList() {
       </div>
       <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {items.map(([Icon, text]) => (
-          <li key={text} className="flex items-start gap-2 text-xs text-muted-foreground">
-            <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />
+          <li key={text} className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />
             {text}
           </li>
         ))}
