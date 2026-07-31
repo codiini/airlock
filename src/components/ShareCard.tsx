@@ -14,8 +14,7 @@ import type { PrivacyReportData, Severity } from "@/lib/types";
  * The card is captured inside a small solid frame so the PNG edges are clean.
  */
 
-// TODO: set this to your real domain once chosen (footer + eventual URL).
-export const SHARE_URL = "airlock.app";
+export const SHARE_URL = "airlock.iniubong.com";
 
 const ACCENT: Record<Severity, string> = {
   clean: "#3ecf8e",
