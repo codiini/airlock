@@ -9,6 +9,7 @@
     "start": "next start",
     "lint": "next lint",
     "build:wasm": "cd crate && wasm-pack build --target web --out-dir ../public/wasm --release --no-typescript && rm -f ../public/wasm/.gitignore ../public/wasm/package.json ../public/wasm/README.md",
+    "eval:trackers": "node --experimental-strip-types scripts/eval-trackers.mjs",
     "setup": "npm install && npm run build:wasm"
   },
   "dependencies": {
@@ -17,6 +18,7 @@
     "clsx": "^2.1.1",
     "dompurify": "^3.2.4",
     "geist": "^1.3.1",
+    "html-to-image": "^1.11.13",
     "lucide-react": "^0.469.0",
     "next": "^15.1.6",
     "next-themes": "^0.4.4",
