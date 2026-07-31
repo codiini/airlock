@@ -41,6 +41,23 @@ export function DropZone({ onParsed }: DropZoneProps) {
     if (file) void handleFile(file);
   };
 
+  const loadSample = React.useCallback(async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await fetch("/samples/tracking-pixel-demo.eml");
+      if (!res.ok) throw new Error("Sample not found");
+      const buffer = await res.arrayBuffer();
+      const rawText = new TextDecoder().decode(buffer);
+      const email = await getParserClient().parse(buffer, true);
+      onParsed(email, rawText, "tracking-pixel-demo.eml");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load sample.");
+    } finally {
+      setBusy(false);
+    }
+  }, [onParsed]);
+
   return (
     <div className="mx-auto w-full max-w-2xl">
       <div
@@ -93,7 +110,19 @@ export function DropZone({ onParsed }: DropZoneProps) {
         </p>
       )}
 
-      <p className="mt-6 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
+      <p className="mt-4 text-center text-sm text-muted-foreground">
+        No <code className="font-mono text-xs">.eml</code> handy?{" "}
+        <button
+          type="button"
+          onClick={loadSample}
+          disabled={busy}
+          className="font-medium text-foreground underline underline-offset-2 hover:opacity-80 disabled:opacity-50"
+        >
+          Try a sample email
+        </button>
+      </p>
+
+      <p className="mt-4 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
         <ShieldCheck className="h-3.5 w-3.5" />
         Remote images and trackers are blocked by default.
       </p>
