@@ -1,13 +1,72 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
 import { ThemeProvider } from "@/components/theme-provider";
+import { SITE_URL, SITE_NAME, SITE_DESCRIPTION, FAQ } from "@/lib/content";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Airlock",
-  description:
-    "A privacy-first .eml viewer. Emails are parsed locally in your browser with a Rust/WASM engine — nothing is ever uploaded.",
+  metadataBase: new URL(SITE_URL),
+  title: "Free Online EML Viewer — Open & Read .eml Files Privately | Airlock",
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
+  keywords: [
+    "eml viewer",
+    "eml file viewer",
+    "open eml file",
+    "eml to pdf",
+    "online eml viewer",
+    "free eml viewer",
+    "read eml file",
+    "email viewer",
+  ],
+  alternates: { canonical: "/" },
+  openGraph: {
+    title: "Free Online EML Viewer — private & offline",
+    description:
+      "Open and read .eml files in your browser. Nothing is uploaded, trackers are blocked, and it works offline.",
+    url: SITE_URL,
+    siteName: SITE_NAME,
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Free Online EML Viewer — private & offline",
+    description: "Open .eml files in your browser. Nothing uploaded. Trackers blocked.",
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#0a0a0a",
+};
+
+// --- Structured data (JSON-LD) ---
+const webAppLd = {
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  name: SITE_NAME,
+  url: SITE_URL,
+  applicationCategory: "UtilitiesApplication",
+  operatingSystem: "Any (web browser)",
+  description: SITE_DESCRIPTION,
+  isAccessibleForFree: true,
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+  featureList: [
+    "Open and read .eml files",
+    "Block email trackers",
+    "Export EML to PDF",
+    "Works offline",
+  ],
+};
+
+const faqLd = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: FAQ.map((f) => ({
+    "@type": "Question",
+    name: f.q,
+    acceptedAnswer: { "@type": "Answer", text: f.a },
+  })),
 };
 
 /**
@@ -64,6 +123,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <meta httpEquiv="Content-Security-Policy" content={CSP} />
       </head>
       <body className="font-sans">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(webAppLd) }}
+        />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(faqLd) }}
+        />
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
           {children}
         </ThemeProvider>
