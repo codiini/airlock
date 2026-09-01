@@ -15,7 +15,7 @@ fidelity first; batch/archive threading later). See `PLAN` notes at the bottom.
 | Layer | Choice | Reason |
 | --- | --- | --- |
 | Parser | Rust + [`mail-parser`](https://crates.io/crates/mail-parser) → WASM | Best real-world MIME tolerance; runs off-thread in a Web Worker. |
-| App | Next.js (App Router, **static export**) | No server = the privacy guarantee is structural. Also the stack recruiters screen for. |
+| App | Next.js (App Router, **static export**) | No server = the privacy guarantee is structural.|
 | UI | Vercel/Geist design language + shadcn-style components | Clean, high-contrast, dark-mode-first. |
 | Safety | DOMPurify + sandboxed `<iframe>` + strict CSP | Three independent layers against hostile email HTML. |
 
